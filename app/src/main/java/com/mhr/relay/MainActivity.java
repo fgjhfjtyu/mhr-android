@@ -65,9 +65,11 @@ public class MainActivity extends Activity {
             power.setState(ready ? PowerButton.ON : on ? PowerButton.STARTING : PowerButton.OFF);
             status.setText(ready ? "آماده است" : on ? "در حال آماده شدن…" : "خاموش");
             hint.setText(ready ? "حالا مرورگر را باز کنید"
-                    : on ? "حدود ۲۰ ثانیه صبر کنید" : "برای روشن کردن دکمه را بزنید");
-            log.setText(bridge().callAttr("logs").toString());
-            handler.postDelayed(this, 1000);
+                    : on ? "چند لحظه صبر کنید" : "برای روشن کردن دکمه را بزنید");
+            String lines = bridge().callAttr("logs").toString();
+            // Redrawing unchanged text five times a second only wastes CPU.
+            if (!lines.contentEquals(log.getText())) log.setText(lines);
+            handler.postDelayed(this, 200);
         }
     };
 
@@ -97,6 +99,9 @@ public class MainActivity extends Activity {
             if (ProxyService.running) {
                 startService(new Intent(this, ProxyService.class)
                         .setAction(ProxyService.ACTION_STOP));
+                power.setState(PowerButton.OFF);
+                status.setText("خاموش");
+                hint.setText("برای روشن کردن دکمه را بزنید");
             } else {
                 onStartClicked();
             }
@@ -192,6 +197,8 @@ public class MainActivity extends Activity {
         Intent i = new Intent(this, ProxyService.class)
                 .putExtra(ProxyService.EXTRA_CONFIG, config)
                 .putExtra(ProxyService.EXTRA_VPN, vpnMode.isChecked());
+        power.setState(PowerButton.STARTING);
+        status.setText("در حال آماده شدن…");
         if (Build.VERSION.SDK_INT >= 26) startForegroundService(i);
         else startService(i);
     }

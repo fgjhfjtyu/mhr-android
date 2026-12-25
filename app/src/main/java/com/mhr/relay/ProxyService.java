@@ -27,8 +27,11 @@ public class ProxyService extends VpnService {
     static final int HTTP_PORT = 8085;
     static final int SOCKS_PORT = 1080;
 
-    /** True from start until the proxy thread has fully exited. */
+    /** True from start until stop is pressed or the proxy dies. */
     static volatile boolean running;
+
+    /** Number of the current run; an old thread must not stop a newer one. */
+    private int session;
 
     private static final String[] BROWSERS = {
         "com.android.chrome", "com.brave.browser", "com.microsoft.emmx",
@@ -41,7 +44,7 @@ public class ProxyService extends VpnService {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || ACTION_STOP.equals(intent.getAction())) {
             shutdown();
-            if (!running) stopSelf();
+            stopSelf(startId);
             return START_NOT_STICKY;
         }
         if (running) return START_NOT_STICKY;
@@ -52,18 +55,18 @@ public class ProxyService extends VpnService {
 
         final String config = intent.getStringExtra(EXTRA_CONFIG);
         final PyObject bridge = Python.getInstance().getModule("bridge");
-        bridge.callAttr("prepare");
+        final PyObject run = bridge.callAttr("prepare");
+        final int mine = ++session;
         new Thread(() -> {
             try {
-                bridge.callAttr("start", config,
+                bridge.callAttr("start", run, config,
                         getFilesDir().getAbsolutePath(), getCacheDir().getAbsolutePath());
             } catch (Exception e) {
-                toast("خطا: " + e.getMessage());
+                if (mine == session) toast("خطا: " + e.getMessage());
             } finally {
                 new Handler(Looper.getMainLooper()).post(() -> {
-                    running = false;
-                    closeVpn();
-                    stopForeground(true);
+                    if (mine != session || !running) return;
+                    shutdown();
                     stopSelf();
                 });
             }
@@ -113,8 +116,11 @@ public class ProxyService extends VpnService {
     }
 
     private void shutdown() {
+        if (!running) return;
+        running = false;
         closeVpn();
-        if (running) Python.getInstance().getModule("bridge").callAttr("stop");
+        stopForeground(true);
+        Python.getInstance().getModule("bridge").callAttr("stop");
     }
 
     @Override

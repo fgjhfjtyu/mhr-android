@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.view.MotionEvent;
 import android.view.View;
 
 /** Round power button: grey when off, spinning amber while starting, green when ready. */
@@ -55,6 +56,19 @@ public class PowerButton extends View {
         box.set(cx - r * 0.27f, cy - r * 0.23f, cx + r * 0.27f, cy + r * 0.31f);
         canvas.drawArc(box, -55, 290, false, paint);
         canvas.drawLine(cx, cy - r * 0.34f, cx, cy, paint);
+    }
+
+    /** Acts the moment the finger touches the button, not when it lifts. */
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            setPressed(true);
+            performClick();
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            setPressed(false);
+        }
+        return true;
     }
 
     @Override

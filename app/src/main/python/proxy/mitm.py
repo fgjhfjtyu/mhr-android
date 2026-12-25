@@ -19,7 +19,7 @@ import tempfile
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import NameOID
 
 log = logging.getLogger("MITM")
@@ -51,6 +51,9 @@ class MITMCertManager:
         self._ctx_cache: dict[str, ssl.SSLContext] = {}
         self._cert_dir = tempfile.mkdtemp(prefix="domainfront_certs_")
         self._ensure_ca()
+        # One light ECDSA key shared by all site certificates: creating an
+        # RSA key per site cost far more than the rest of the certificate.
+        self._leaf_key = ec.generate_private_key(ec.SECP256R1())
 
     def _ensure_ca(self):
         if os.path.exists(CA_KEY_FILE) and os.path.exists(CA_CERT_FILE):
@@ -154,9 +157,7 @@ class MITMCertManager:
         return self._ctx_cache[domain]
 
     def _generate_domain_cert(self, domain: str):
-        key = rsa.generate_private_key(
-            public_exponent=65537, key_size=2048
-        )
+        key = self._leaf_key
         subject = x509.Name([
             x509.NameAttribute(NameOID.COMMON_NAME, domain[:64] or "unknown"),
         ])
