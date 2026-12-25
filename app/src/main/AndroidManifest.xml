@@ -19,10 +19,10 @@
     <application
         android:name="com.chaquo.python.android.PyApplication"
         android:allowBackup="false"
-        android:icon="@android:drawable/ic_lock_lock"
+        android:icon="@mipmap/ic_launcher"
         android:label="MHR Relay"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:theme="@style/App">
 
         <activity
             android:name=".MainActivity"

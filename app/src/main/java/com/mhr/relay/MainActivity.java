@@ -6,16 +6,22 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.Uri;
+import android.content.res.ColorStateList;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
+import android.widget.ImageView;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -39,19 +45,27 @@ public class MainActivity extends Activity {
     private static final int REQ_VPN = 1;
     private static final int REQ_SAVE_CA = 2;
 
+    private static final int CARD = 0xFF15293E;
+    private static final int TEXT = 0xFFFFF4E0;
+    private static final int MUTED = 0xFF91A7BC;
+    private static final int AMBER = 0xFFF2A541;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private LinearLayout root;
     private EditText scriptIds, authKey, googleIp, frontDomain, extra;
     private CheckBox vpnMode;
-    private Button start, stop;
-    private TextView log;
+    private PowerButton power;
+    private TextView status, hint, log;
     private SharedPreferences prefs;
 
     private final Runnable refresh = new Runnable() {
         @Override
         public void run() {
-            start.setEnabled(!ProxyService.running);
-            stop.setEnabled(ProxyService.running);
+            boolean on = ProxyService.running;
+            boolean ready = on && bridge().callAttr("ready").toBoolean();
+            power.setState(ready ? PowerButton.ON : on ? PowerButton.STARTING : PowerButton.OFF);
+            status.setText(ready ? "آماده است" : on ? "در حال آماده شدن…" : "خاموش");
+            hint.setText(ready ? "حالا مرورگر را باز کنید"
+                    : on ? "حدود ۲۰ ثانیه صبر کنید" : "برای روشن کردن دکمه را بزنید");
             log.setText(bridge().callAttr("logs").toString());
             handler.postDelayed(this, 1000);
         }
@@ -62,56 +76,79 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         prefs = getSharedPreferences("config", MODE_PRIVATE);
 
-        root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        int pad = (int) (16 * getResources().getDisplayMetrics().density);
-        root.setPadding(pad, pad, pad, pad);
+        LinearLayout root = column();
+        root.setPadding(dp(20), dp(20), dp(20), dp(28));
         root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
 
-        scriptIds = field("Deployment ID (برای چند تا، هر کدام در یک خط)", "script_ids", "", true);
-        authKey = field("رمز (AUTH_KEY)", "auth_key", "", false);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_logo);
+        logo.setBackground(shape(0xFF14283C, 14));
+        header.addView(logo, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        TextView name = text("MHR Relay", 22, TEXT);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setPadding(dp(8), 0, dp(8), 0);
+        header.addView(name);
+        root.addView(header);
+
+        power = new PowerButton(this);
+        power.setOnClickListener(v -> {
+            if (ProxyService.running) {
+                startService(new Intent(this, ProxyService.class)
+                        .setAction(ProxyService.ACTION_STOP));
+            } else {
+                onStartClicked();
+            }
+        });
+        LinearLayout.LayoutParams round = new LinearLayout.LayoutParams(dp(188), dp(188));
+        round.gravity = Gravity.CENTER_HORIZONTAL;
+        round.setMargins(0, dp(28), 0, dp(14));
+        root.addView(power, round);
+        status = text("", 20, TEXT);
+        status.setGravity(Gravity.CENTER);
+        root.addView(status);
+        hint = text("", 13, MUTED);
+        hint.setGravity(Gravity.CENTER);
+        root.addView(hint);
+
+        LinearLayout setup = card(root, "اتصال به اسکریپت گوگل");
+        scriptIds = field(setup, "Deployment ID", "script_ids", "", true);
+        authKey = field(setup, "رمز (AUTH_KEY)", "auth_key", "", false);
         authKey.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        button("ساخت رمز تصادفی و کپی Code.gs", v -> copyCodeGs());
-        googleIp = field("Google IP", "google_ip", "216.239.38.120", false);
-        frontDomain = field("Front domain", "front_domain", "www.google.com", false);
-        extra = field("تنظیمات اضافه (JSON، اختیاری)", "extra", "", true);
+        action(setup, "کپی Code.gs (اگر رمز خالی باشد، می‌سازد)", v -> copyCodeGs());
 
-        vpnMode = new CheckBox(this);
-        vpnMode.setText("تنظیم خودکار پراکسی مرورگر با VPN (اندروید ۱۰ به بالا)");
-        vpnMode.setEnabled(Build.VERSION.SDK_INT >= 29);
-        vpnMode.setChecked(Build.VERSION.SDK_INT >= 29 && prefs.getBoolean("vpn", true));
-        root.addView(vpnMode);
-
-        start = button("روشن کردن", v -> onStartClicked());
-        stop = button("خاموش کردن", v -> startService(
-                new Intent(this, ProxyService.class).setAction(ProxyService.ACTION_STOP)));
-        button("ذخیره‌ی گواهی CA", v -> {
+        LinearLayout tools = card(root, "ابزارها");
+        action(tools, "ذخیره‌ی گواهی CA", v -> {
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                     .addCategory(Intent.CATEGORY_OPENABLE)
                     .setType("application/x-x509-ca-cert")
                     .putExtra(Intent.EXTRA_TITLE, "mhr-ca.crt");
             startActivityForResult(i, REQ_SAVE_CA);
         });
-        button("اتصال تلگرام (SOCKS5)", v -> {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(
-                        "tg://socks?server=127.0.0.1&port=" + ProxyService.SOCKS_PORT)));
-            } catch (Exception e) {
-                toast("تلگرام نصب نیست.");
-            }
-        });
-        button("پیدا کردن سریع‌ترین Google IP", v -> {
-            toast("در حال اسکن؛ نتیجه پایین صفحه می‌آید.");
+        action(tools, "پیدا کردن سریع‌ترین Google IP", v -> {
+            toast("در حال اسکن؛ نتیجه در گزارش می‌آید.");
             String domain = text(frontDomain);
             new Thread(() -> bridge().callAttr("scan", domain)).start();
         });
 
-        label("HTTP: 127.0.0.1:" + ProxyService.HTTP_PORT
-                + "   SOCKS5: 127.0.0.1:" + ProxyService.SOCKS_PORT);
-        log = label("");
-        log.setTextSize(11);
+        LinearLayout advanced = fold(root, "تنظیمات پیشرفته");
+        googleIp = field(advanced, "Google IP", "google_ip", "216.239.38.120", false);
+        frontDomain = field(advanced, "Front domain", "front_domain", "www.google.com", false);
+        extra = field(advanced, "تنظیمات اضافه (JSON، اختیاری)", "extra", "", true);
+        vpnMode = new CheckBox(this);
+        vpnMode.setText("تنظیم خودکار پراکسی مرورگر (اندروید ۱۰ به بالا)");
+        vpnMode.setTextColor(TEXT);
+        vpnMode.setEnabled(Build.VERSION.SDK_INT >= 29);
+        vpnMode.setChecked(Build.VERSION.SDK_INT >= 29 && prefs.getBoolean("vpn", true));
+        advanced.addView(vpnMode);
+
+        LinearLayout report = fold(root, "گزارش برنامه");
+        report.addView(text("HTTP 127.0.0.1:" + ProxyService.HTTP_PORT, 12, MUTED));
+        log = text("", 11, MUTED);
         log.setTextIsSelectable(true);
         log.setTextDirection(View.TEXT_DIRECTION_LTR);
+        report.addView(log);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFitsSystemWindows(true);
@@ -207,7 +244,11 @@ public class MainActivity extends Activity {
     /** Copies Code.gs with the current key filled in (creating one if needed). */
     private void copyCodeGs() {
         String key = text(authKey);
-        if (key.length() < 8) {
+        if (!key.isEmpty() && key.length() < 8) {
+            toast("رمز باید حداقل ۸ حرف باشد.");
+            return;
+        }
+        if (key.isEmpty()) {
             byte[] bytes = new byte[16];
             new SecureRandom().nextBytes(bytes);
             StringBuilder hex = new StringBuilder();
@@ -252,30 +293,86 @@ public class MainActivity extends Activity {
         return e.getText().toString().trim();
     }
 
-    private TextView label(String value) {
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout column() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        return layout;
+    }
+
+    private TextView text(String value, int size, int color) {
         TextView view = new TextView(this);
         view.setText(value);
-        root.addView(view);
+        view.setTextSize(size);
+        view.setTextColor(color);
         return view;
     }
 
-    private EditText field(String title, String key, String fallback, boolean multiline) {
-        label(title);
+    private GradientDrawable shape(int color, int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    private LinearLayout.LayoutParams spaced(int top) {
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = dp(top);
+        return p;
+    }
+
+    private LinearLayout card(LinearLayout parent, String title) {
+        LinearLayout box = column();
+        box.setBackground(shape(CARD, 20));
+        box.setPadding(dp(16), dp(14), dp(16), dp(16));
+        TextView heading = text(title, 15, TEXT);
+        heading.setTypeface(Typeface.DEFAULT_BOLD);
+        box.addView(heading);
+        parent.addView(box, spaced(20));
+        return box;
+    }
+
+    /** A card whose content opens and closes when its title is tapped. */
+    private LinearLayout fold(LinearLayout parent, String title) {
+        LinearLayout box = card(parent, title + "  ▾");
+        LinearLayout body = column();
+        body.setVisibility(View.GONE);
+        box.addView(body, spaced(4));
+        box.getChildAt(0).setPadding(0, dp(4), 0, dp(4));
+        box.getChildAt(0).setOnClickListener(v -> body.setVisibility(
+                body.getVisibility() == View.GONE ? View.VISIBLE : View.GONE));
+        return body;
+    }
+
+    private EditText field(LinearLayout parent, String title, String key,
+                           String fallback, boolean multiline) {
+        parent.addView(text(title, 12, MUTED), spaced(12));
         EditText edit = new EditText(this);
         edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 | (multiline ? InputType.TYPE_TEXT_FLAG_MULTI_LINE : 0));
         edit.setTextDirection(View.TEXT_DIRECTION_LTR);
+        edit.setTextSize(14);
+        edit.setTextColor(TEXT);
+        edit.setBackground(shape(0xFF0E1C2B, 12));
+        edit.setPadding(dp(12), dp(10), dp(12), dp(10));
         edit.setText(prefs.getString(key, fallback));
-        root.addView(edit);
+        parent.addView(edit, spaced(4));
         return edit;
     }
 
-    private Button button(String title, View.OnClickListener action) {
+    private void action(LinearLayout parent, String title, View.OnClickListener listener) {
         Button b = new Button(this);
         b.setText(title);
-        b.setOnClickListener(action);
-        root.addView(b);
-        return b;
+        b.setAllCaps(false);
+        b.setTextColor(AMBER);
+        b.setStateListAnimator(null);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44F2A541),
+                shape(Color.TRANSPARENT, 12), shape(Color.WHITE, 12)));
+        parent.addView(b, spaced(6));
+        b.setOnClickListener(listener);
     }
 
     private void toast(String value) {

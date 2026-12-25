@@ -148,7 +148,7 @@ public class ProxyService extends VpnService {
                 new Intent(this, ProxyService.class).setAction(ACTION_STOP),
                 PendingIntent.FLAG_IMMUTABLE);
         Notification notification = builder
-                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setSmallIcon(R.drawable.ic_notify)
                 .setContentTitle("MHR Relay روشن است")
                 .setContentIntent(open)
                 .addAction(new Notification.Action.Builder(null, "خاموش", stop).build())

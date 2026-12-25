@@ -19,10 +19,14 @@ _lock = threading.Lock()
 _loop = None
 _task = None
 _stop_requested = False
+_ready = False
 
 
 class _Buffer:
     def write(self, text):
+        global _ready
+        if "HTTP proxy listening" in text:
+            _ready = True
         for line in text.splitlines():
             if line.strip():
                 _LOG.append(line)
@@ -53,10 +57,16 @@ def ca_cert(files_dir, cache_dir):
         return pathlib.Path(mitm.CA_CERT_FILE).read_text()
 
 
+def ready():
+    """True once the local proxy is accepting connections."""
+    return _ready
+
+
 def prepare():
     """Clear an old stop request. Call before launching the start() thread."""
-    global _stop_requested
-    _stop_requested = False
+    global _stop_requested, _ready
+    _stop_requested = _ready = False
+    _LOG.clear()
 
 
 def start(config_json, files_dir, cache_dir):
@@ -76,6 +86,8 @@ def start(config_json, files_dir, cache_dir):
         logging.getLogger("Main").error("Proxy stopped: %r", exc)
         raise RuntimeError(str(exc)) from None
     finally:
+        global _ready
+        _ready = False
         _LOG.append("Stopped.")
 
 
