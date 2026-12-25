@@ -1,0 +1,36 @@
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+android {
+    namespace 'com.mhr.relay'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.mhr.relay'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        // 3.11: has prebuilt wheels for 32-bit and 64-bit phones.
+        version '3.11'
+        pip {
+            install 'cryptography==42.0.8'
+            install 'h2>=4.1,<5'
+            install 'certifi'
+            install 'brotli==1.0.7'
+        }
+    }
+}
